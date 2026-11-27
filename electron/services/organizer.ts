@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { randomBytes } from 'crypto'
 import { BrowserWindow } from 'electron'
 
 export interface OrganizePlan {
@@ -37,8 +38,10 @@ export interface OrganizeResult {
   skipped: MoveResult[]
 }
 
+import crypto from 'crypto'
+
 function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2)
+  return Date.now().toString(36) + randomBytes(6).toString('hex')
 }
 
 function getUniqueFileName(destDir: string, fileName: string): string {
@@ -69,19 +72,23 @@ export async function organizeFiles(
   }
 
   const total = plan.items.length
+  const createdDirs = new Set<string>()
 
   for (let i = 0; i < plan.items.length; i++) {
     const item = plan.items[i]
     const destDir = path.join(plan.sourcePath, item.destinationFolder)
 
     try {
-      // Create destination folder if needed
-      if (!fs.existsSync(destDir)) {
+      // Create destination folder if needed (cache created dirs)
+      if (!createdDirs.has(destDir)) {
         await fs.promises.mkdir(destDir, { recursive: true })
+        createdDirs.add(destDir)
       }
 
       // Check if file still exists
-      if (!fs.existsSync(item.sourcePath)) {
+      try {
+        await fs.promises.access(item.sourcePath, fs.constants.F_OK)
+      } catch {
         result.failed.push({
           name: item.name,
           from: item.sourcePath,
@@ -165,16 +172,18 @@ export async function organizeFiles(
       })
     }
 
-    // Report progress
-    window.webContents.send('organize-progress', {
-      current: i + 1,
-      total,
-      percentage: Math.round(((i + 1) / total) * 100),
-      currentFile: item.name,
-      successful: result.successful.length,
-      failed: result.failed.length,
-      skipped: result.skipped.length,
-    })
+    // Report progress every 5 items (reduces IPC overhead for large batches)
+    if ((i + 1) % 5 === 0 || i === plan.items.length - 1) {
+      window.webContents.send('organize-progress', {
+        current: i + 1,
+        total,
+        percentage: Math.round(((i + 1) / total) * 100),
+        currentFile: item.name,
+        successful: result.successful.length,
+        failed: result.failed.length,
+        skipped: result.skipped.length,
+      })
+    }
   }
 
   return result

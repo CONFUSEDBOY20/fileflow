@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useCallback } from 'react'
 import { ChevronLeft, ChevronRight, ArrowUpDown } from 'lucide-react'
 import { formatFileSize, formatDate } from '../utils/format'
 
@@ -65,14 +65,15 @@ export default function FileTable({
     (currentPage + 1) * pageSize
   )
 
-  const handleSort = (col: string) => {
+  const handleSort = useCallback((col: string) => {
     if (sortBy === col) {
       setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
     } else {
       setSortBy(col)
       setSortDir('asc')
     }
-  }
+    setCurrentPage(0) // Reset to first page on sort change
+  }, [sortBy])
 
   const SortHeader = ({
     col,

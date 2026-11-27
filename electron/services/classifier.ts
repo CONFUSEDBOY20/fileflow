@@ -77,17 +77,34 @@ export const DEFAULT_CATEGORIES: Category[] = [
   },
 ]
 
+// Build an extension→category lookup map for O(1) classification
+let cachedCategories: Category[] | null = null
+let extensionMap: Map<string, { category: string; folder: string }> | null = null
+
+function getExtensionMap(
+  categories: Category[]
+): Map<string, { category: string; folder: string }> {
+  // Rebuild map only when categories change (reference equality)
+  if (cachedCategories === categories && extensionMap) {
+    return extensionMap
+  }
+  extensionMap = new Map()
+  for (const cat of categories) {
+    for (const ext of cat.extensions) {
+      if (!extensionMap.has(ext)) {
+        extensionMap.set(ext, { category: cat.name, folder: cat.folder })
+      }
+    }
+  }
+  cachedCategories = categories
+  return extensionMap
+}
+
 export function classifyFile(
   fileName: string,
   categories: Category[]
 ): { category: string; folder: string } {
   const ext = path.extname(fileName).toLowerCase()
-
-  for (const cat of categories) {
-    if (cat.extensions.includes(ext)) {
-      return { category: cat.name, folder: cat.folder }
-    }
-  }
-
-  return { category: 'Others', folder: 'Others' }
+  const map = getExtensionMap(categories)
+  return map.get(ext) ?? { category: 'Others', folder: 'Others' }
 }

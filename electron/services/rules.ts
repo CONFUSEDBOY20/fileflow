@@ -11,25 +11,39 @@ export interface SmartRule {
   priority: number
 }
 
+// Cache sorted/filtered rules to avoid re-sorting on every file
+let cachedRulesRef: SmartRule[] | null = null
+let sortedEnabledRules: SmartRule[] = []
+
+function getSortedRules(rules: SmartRule[]): SmartRule[] {
+  if (cachedRulesRef === rules) return sortedEnabledRules
+  sortedEnabledRules = rules
+    .filter(r => r.enabled)
+    .sort((a, b) => a.priority - b.priority)
+  cachedRulesRef = rules
+  return sortedEnabledRules
+}
+
 export function applyRules(
   fileName: string,
   fileSize: number,
   rules: SmartRule[]
 ): { matched: boolean; destination: string } | null {
-  const sortedRules = [...rules]
-    .filter(r => r.enabled)
-    .sort((a, b) => a.priority - b.priority)
+  const sorted = getSortedRules(rules)
+  if (sorted.length === 0) return null
 
-  for (const rule of sortedRules) {
+  const nameLower = fileName.toLowerCase()
+  const ext = path.extname(fileName).toLowerCase()
+  // Lazy — only computed if needed
+  let nameNoExt: string | null = null
+
+  for (const rule of sorted) {
     const { type, value } = rule.condition
-    const nameLower = fileName.toLowerCase()
     const valueLower = value.toLowerCase()
-
     let matched = false
 
     switch (type) {
       case 'extension': {
-        const ext = path.extname(fileName).toLowerCase()
         const normalizedValue = valueLower.startsWith('.') ? valueLower : `.${valueLower}`
         matched = ext === normalizedValue
         break
@@ -41,7 +55,7 @@ export function applyRules(
         matched = nameLower.startsWith(valueLower)
         break
       case 'filename-ends': {
-        const nameNoExt = path.parse(fileName).name.toLowerCase()
+        if (nameNoExt === null) nameNoExt = path.parse(fileName).name.toLowerCase()
         matched = nameNoExt.endsWith(valueLower)
         break
       }

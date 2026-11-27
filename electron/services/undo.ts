@@ -84,7 +84,9 @@ export class UndoService {
     }
 
     // Clean up empty category folders
-    const foldersToCheck = new Set(entry.moves.map(m => path.dirname(m.to)))
+    const foldersToCheck = Array.from(
+      new Set(entry.moves.map(m => path.dirname(m.to)))
+    )
     for (const folder of foldersToCheck) {
       try {
         const contents = await fs.promises.readdir(folder)

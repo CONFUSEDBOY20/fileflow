@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
   FolderOpen,
   Scan,
@@ -80,7 +80,9 @@ export default function Dashboard({
     }
   }
 
-  const handleSearch = async () => {
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const handleSearch = useCallback(async () => {
     if (!searchQuery.trim() || !selectedFolder) return
     setIsSearching(true)
     try {
@@ -97,14 +99,28 @@ export default function Dashboard({
       })
     }
     setIsSearching(false)
-  }
+  }, [searchQuery, selectedFolder, addToast])
 
-  const handleOpenFolder = (filePath: string) => {
-    const idx = filePath.lastIndexOf('\\')
-    if (idx >= 0) {
-      window.fileflow.openFolder(filePath.substring(0, idx))
-    }
-  }
+  // Debounced search — fires 400ms after the user stops typing
+  const handleSearchInput = useCallback(
+    (value: string) => {
+      setSearchQuery(value)
+      if (searchTimer.current) clearTimeout(searchTimer.current)
+      if (value.trim() && selectedFolder) {
+        searchTimer.current = setTimeout(() => {
+          // Trigger search with current value
+          handleSearch()
+        }, 400)
+      } else {
+        setSearchResults(null)
+      }
+    },
+    [selectedFolder, handleSearch]
+  )
+
+  const handleOpenFolder = useCallback((filePath: string) => {
+    window.fileflow.showItemInFolder(filePath)
+  }, [])
 
   return (
     <div className="p-6 max-w-5xl">
@@ -163,7 +179,7 @@ export default function Dashboard({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => handleSearchInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleSearch()}
                 placeholder="Search files by name..."
                 className="w-full pl-9 pr-3 py-2 text-sm bg-[#f5f5f5] dark:bg-[#383838] border border-[#e0e0e0] dark:border-[#4a4a4a] rounded-md focus:border-[#0078d4] dark:focus:border-[#4cc2ff] transition-colors"

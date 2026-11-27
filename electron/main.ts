@@ -622,39 +622,68 @@ function registerIpcHandlers() {
 
       const results: Record<string, unknown>[] = []
       const queryLower = query.toLowerCase()
+      const MAX_RESULTS = 200
+      const settings = store.get('settings', getDefaultSettings())
+      const excludedFolders = new Set(
+        (settings.excludedFolders || []).map((f: string) => f.toLowerCase())
+      )
 
       async function search(dir: string): Promise<void> {
+        if (results.length >= MAX_RESULTS) return
+        let entries: fs.Dirent[]
         try {
-          const entries = await fs.promises.readdir(dir, {
+          entries = await fs.promises.readdir(dir, {
             withFileTypes: true,
           })
-
-          for (const entry of entries) {
-            if (results.length >= 200) return
-            const fullPath = path.join(dir, entry.name)
-
-            if (
-              entry.isFile() &&
-              entry.name.toLowerCase().includes(queryLower)
-            ) {
-              try {
-                const stat = await fs.promises.stat(fullPath)
-                results.push({
-                  name: entry.name,
-                  path: fullPath,
-                  size: stat.size,
-                  modifiedAt: stat.mtimeMs,
-                  extension: path.extname(entry.name),
-                })
-              } catch {
-                /* skip */
-              }
-            } else if (entry.isDirectory() && !entry.name.startsWith('.')) {
-              await search(fullPath)
-            }
-          }
         } catch {
-          /* skip inaccessible dirs */
+          return
+        }
+
+        // Collect matching file entries, then batch stat
+        const matchingFiles: { name: string; fullPath: string }[] = []
+        const subDirs: string[] = []
+
+        for (const entry of entries) {
+          if (results.length + matchingFiles.length >= MAX_RESULTS) break
+          const fullPath = path.join(dir, entry.name)
+
+          if (
+            entry.isFile() &&
+            entry.name.toLowerCase().includes(queryLower)
+          ) {
+            matchingFiles.push({ name: entry.name, fullPath })
+          } else if (
+            entry.isDirectory() &&
+            !entry.name.startsWith('.') &&
+            !excludedFolders.has(entry.name.toLowerCase())
+          ) {
+            subDirs.push(fullPath)
+          }
+        }
+
+        // Batch stat for all matching files
+        if (matchingFiles.length > 0) {
+          const stats = await Promise.allSettled(
+            matchingFiles.map(f => fs.promises.stat(f.fullPath))
+          )
+          for (let i = 0; i < matchingFiles.length; i++) {
+            if (results.length >= MAX_RESULTS) break
+            const result = stats[i]
+            if (result.status !== 'fulfilled') continue
+            const stat = result.value
+            results.push({
+              name: matchingFiles[i].name,
+              path: matchingFiles[i].fullPath,
+              size: stat.size,
+              modifiedAt: stat.mtimeMs,
+              extension: path.extname(matchingFiles[i].name),
+            })
+          }
+        }
+
+        for (const subDir of subDirs) {
+          if (results.length >= MAX_RESULTS) return
+          await search(subDir)
         }
       }
 
@@ -765,6 +794,7 @@ if (!gotTheLock) {
   })
 
   app.on('window-all-closed', () => {
+    store.flush()
     if (process.platform !== 'darwin') {
       app.quit()
     }
